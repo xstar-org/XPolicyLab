@@ -117,6 +117,7 @@ class CadenceTests(unittest.TestCase):
         for profile, offsets in (
             (None, list(range(175, -1, -25))),
             ("B_dense", [175, 163, 152, 140, 128, 117, 105, 93, 82, 70, 58, 47, 35, 23, 12, 0]),
+            ("C_long", list(range(375, -1, -25))),
         ):
             history_spec = {'stride': 25, 'clip_frames': 9} if profile is None else history_profile(profile)
             for loop, ends in (
