@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Mapping
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +38,8 @@ import numpy as np
 from XPolicyLab.model_template import ModelTemplate
 from XPolicyLab.utils.checkpoint_resolver import resolve_checkpoint_root
 from XPolicyLab.utils.process_data import get_robot_action_dim_info
+
+from .history_profile import configure_experiment_backend, history_profile, load_experiment_checkpoint
 
 POLICY_DIR = Path(__file__).resolve().parent
 # Vendored OpenWAM source tree (weights excluded).
@@ -195,6 +198,11 @@ class Model(ModelTemplate):
 
         # null -> vendored copy at policy/OpenWAM/OpenWAM (X_WAM-style layout).
         self.openwam_root = _resolve_openwam_root(self.model_cfg.get("openwam_root"))
+        profile_name = self.model_cfg.get("history_profile")
+        experiment_history = None if _is_none_like(profile_name) else history_profile(profile_name)
+        foundation = self.model_cfg.get("history_foundation_checkpoint")
+        if not _is_none_like(foundation) and experiment_history is None:
+            raise ValueError("A history Foundation checkpoint requires a matching history profile.")
 
         # Canonical training-side conversion + calibration (single source of truth).
         from openwam.dataloader.robodojo_contract import arx_x5_calibration
@@ -221,10 +229,14 @@ class Model(ModelTemplate):
         self._wam_policy = None
         self._preprocessor = None
         if self.allow_dummy_policy:
+            if experiment_history is not None:
+                raise ValueError("OpenWAM history profiles require a trained checkpoint.")
             print("[OpenWAM] allow_dummy_policy=true; checkpoint loading skipped (protocol debug only).")
             return
 
         ckpt_dir = str(_resolve_ckpt_dir(self.model_cfg))
+        if experiment_history is not None:
+            configure_experiment_backend()
 
         # OpenWAM's own deploy defaults; the correctness-critical keys are
         # force-overridden below, so no separate pinned eval yaml is needed.
@@ -247,10 +259,17 @@ class Model(ModelTemplate):
         OmegaConf.update(deploy_cfg, "inference.inference_mode", "sync", merge=False)
 
         print(f"[OpenWAM] loading checkpoint from {ckpt_dir} on {device} ...")
-        server = build_server_from_config(deploy_cfg, ckpt_dir, device=device)
+        load_checkpoint = nullcontext() if _is_none_like(foundation) else load_experiment_checkpoint(foundation)
+        with load_checkpoint:
+            server = build_server_from_config(deploy_cfg, ckpt_dir, device=device)
         server._init_policy()
         self._engine = server.engine
-        if getattr(self._engine.architecture, "fixed_history_prefix", False):
+        fixed_history = getattr(self._engine.architecture, "fixed_history_prefix", False)
+        if experiment_history is not None:
+            if not fixed_history:
+                raise ValueError("OpenWAM history profiles require a fixed-history checkpoint.")
+            self._rollout_config = {"openwam_fixed_history": experiment_history}
+        elif fixed_history:
             from openwam.utils.fixed_history import HISTORY_CLIP_FRAMES, HISTORY_STRIDE
 
             self._rollout_config = {

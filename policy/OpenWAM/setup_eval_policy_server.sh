@@ -97,4 +97,6 @@ exec env \
             openwam_root="${OPENWAM_ROOT}" \
             ckpt_dir="${ckpt_dir}" \
             openwam_deploy_config="${openwam_deploy_config}" \
+            history_profile="${OPENWAM_HISTORY_PROFILE:-null}" \
+            history_foundation_checkpoint="${OPENWAM_HISTORY_FOUNDATION_CHECKPOINT:-null}" \
             allow_dummy_policy="${allow_dummy_policy}"

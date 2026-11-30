@@ -57,17 +57,23 @@ class OpenWAMRolloutClient:
 class ObsCache:
     """Store per-environment RGB observations at the steps needed for replanning."""
 
-    def __init__(self, stride, clip_frames):
-        if stride <= 0 or clip_frames < 2:
-            raise ValueError("Fixed history requires a positive stride and an episode anchor")
-        self.stride = stride
-        self.offsets = range(clip_frames - 2, -1, -1)
+    def __init__(self, stride=None, clip_frames=None, *, offsets=None):
+        if clip_frames is None or clip_frames < 2:
+            raise ValueError("Fixed history requires at least two frames")
+        if offsets is None:
+            if stride is None or stride <= 0:
+                raise ValueError("Fixed history requires a positive stride")
+            offsets = [offset * stride for offset in range(clip_frames - 2, -1, -1)]
+        if (len(offsets) != clip_frames - 1 or offsets[-1] != 0
+                or any(a <= b for a, b in zip(offsets, offsets[1:]))):
+            raise ValueError("History offsets must be strictly descending and end at the replan")
+        self.offsets = tuple(offsets)
         self.frames = {}
 
     def capture_between_replans(self, step, chunk_size):
         if step % chunk_size == 0:
             return False
-        return any((step + offset * self.stride) % chunk_size == 0 for offset in self.offsets)
+        return any((step + offset) % chunk_size == 0 for offset in self.offsets)
 
     def record(self, step, observations):
         for obs in observations:
@@ -79,7 +85,7 @@ class ObsCache:
 
     def request(self, step, observations):
         self.record(step, observations)
-        ordered_ids = [0, *(max(0, step - offset * self.stride) for offset in self.offsets)]
+        ordered_ids = [0, *(max(0, step - offset) for offset in self.offsets)]
         past_ids = dict.fromkeys(ordered_ids)
         del past_ids[step]
         # Each group sends every image once, with the current observation last.
@@ -99,7 +105,7 @@ class ObsCache:
             })
             payload.append(group)
         active = {int(obs["env_idx"]) for obs in observations}
-        oldest = step - max(self.offsets) * self.stride
+        oldest = step - self.offsets[0]
         self.frames = {
             (env_idx, frame): vision for (env_idx, frame), vision in self.frames.items()
             if env_idx in active and (frame == 0 or frame >= oldest)
