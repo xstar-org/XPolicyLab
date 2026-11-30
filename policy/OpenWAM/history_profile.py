@@ -3,7 +3,7 @@
 from contextlib import contextmanager
 from pathlib import Path
 
-_HISTORY_SPANS = {"B_dense": 175}
+_HISTORY_SPANS = {"B_dense": 175, "C_long": 375}
 _CLIP_FRAMES = 17
 
 

@@ -124,12 +124,16 @@ This mode requires a constant executed chunk length and the history-enabled
 OpenWAM checkpoint, including its matching frozen foundation assets.
 Both modes check episode termination after each control action.
 
-For the RoboDojo Memory experiments, set `OPENWAM_HISTORY_PROFILE=B_dense`
-on the policy server and select the corresponding trained checkpoint with
-`OPENWAM_CKPT_DIR`. This profile uses the frame-zero anchor and 16 evenly
-spaced samples, including the current observation, over 175 action steps
-(7 seconds at 25 Hz). The 17 RGB frames produce five history latents. The
-server encodes history in VAE batches of two.
+For the RoboDojo Memory experiments, set `OPENWAM_HISTORY_PROFILE` on the
+policy server and select the corresponding trained checkpoint with
+`OPENWAM_CKPT_DIR`. Both profiles take the frame-zero anchor and 16 evenly
+spaced samples ending at the current observation. The 17 RGB frames produce
+five history latents. The server encodes history in VAE batches of two.
+
+| Profile | Sample span | Span at 25 Hz |
+| --- | ---: | ---: |
+| `B_dense` | 175 action steps | 7 seconds |
+| `C_long` | 375 action steps | 15 seconds |
 
 Use `OPENWAM_ROOT` to select the experiment OpenWAM source at
 `82b364bb56832109045da697521c32427d24cf31` and deploy the matching frozen
