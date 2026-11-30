@@ -15,6 +15,7 @@ package_spec.loader.exec_module(package)
 spec = importlib.util.spec_from_file_location('test_openwam_policy.deploy', policy / 'deploy.py')
 deploy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(deploy)
+from test_openwam_policy.history_profile import history_profile
 
 
 class Env:
@@ -87,6 +88,10 @@ class CadenceTests(unittest.TestCase):
 
     def test_batch_history_uses_exact_action_indices_after_one_env_retires(self):
         class HistoryProtocol:
+            def __init__(self, history_spec, offsets):
+                self.history_spec = history_spec
+                self.offsets = offsets
+
             async def connect(self, **kwargs):
                 pass
 
@@ -94,14 +99,14 @@ class CadenceTests(unittest.TestCase):
                 pass
 
             async def reset(self, **kwargs):
-                return SimpleNamespace(payload={'result': {'openwam_fixed_history': {'stride': 25, 'clip_frames': 9}}})
+                return SimpleNamespace(payload={'result': {'openwam_fixed_history': self.history_spec}})
 
             async def call(self, func_name, obs, **kwargs):
                 assert func_name == 'infer_batch_from_cached_obs'
                 current = [group[-1] for group in obs]
                 for group, row in zip(obs, current):
                     env, step = row['env_idx'], row['frame_idx']
-                    expected = [0, *(max(0, step - 25 * offset) for offset in range(7, -1, -1))]
+                    expected = [0, *(max(0, step - offset) for offset in self.offsets)]
                     assert row['history_frame_ids'] == expected
                     assert all(item['env_idx'] == env for item in group)
                     assert [item['frame_idx'] for item in group] == list(dict.fromkeys(expected))
@@ -109,19 +114,28 @@ class CadenceTests(unittest.TestCase):
                 chunks = [[(row['env_idx'], row['frame_idx'] + j) for j in range(48)] for row in current]
                 return SimpleNamespace(payload={'result': chunks})
 
-        for loop, ends in (
-            (deploy.eval_one_episode, {0: 307}),
-            (deploy.eval_one_episode_batch, {8: 77, 3: 307}),
+        for profile, offsets in (
+            (None, list(range(175, -1, -25))),
+            ("B_dense", [175, 163, 152, 140, 128, 117, 105, 93, 82, 70, 58, 47, 35, 23, 12, 0]),
         ):
-            with self.subTest(entry_point=loop.__name__):
-                env = Env(ends)
-                with WsModelClient(url='ws://unused', evaluation_id='eval', trial_id='trial', client=HistoryProtocol()) as client:
-                    loop(env, client)
-                self.assertEqual(env.counts, env.ends)
-                self.assertIn([(e, 23) for e in ends], env.reads)
-                last_env = next(reversed(ends))
-                self.assertIn([(last_env, 288)], env.reads)
-                self.assertNotIn([(last_env, 24)], env.reads)
+            history_spec = {'stride': 25, 'clip_frames': 9} if profile is None else history_profile(profile)
+            for loop, ends in (
+                (deploy.eval_one_episode, {0: 420}),
+                (deploy.eval_one_episode_batch, {8: 77, 3: 420}),
+            ):
+                with self.subTest(profile=profile, entry_point=loop.__name__):
+                    env = Env(ends)
+                    protocol = HistoryProtocol(history_spec, offsets)
+                    with WsModelClient(
+                        url='ws://unused', evaluation_id='eval', trial_id='trial', client=protocol,
+                    ) as client:
+                        loop(env, client)
+                    self.assertEqual(env.counts, env.ends)
+                    last_env = next(reversed(ends))
+                    self.assertIn([(last_env, 288)], env.reads)
+                    if profile is None:
+                        self.assertIn([(e, 23) for e in ends], env.reads)
+                        self.assertNotIn([(last_env, 24)], env.reads)
 
 
 if __name__ == '__main__':

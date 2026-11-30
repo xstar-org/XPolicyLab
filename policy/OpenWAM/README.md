@@ -97,6 +97,8 @@ bash eval.sh RoboDojo stack_bowls New_OpenWAM_RoboDojo_SFT_60k arx_x5 ee 0 0 0 \
 | `OPENWAM_CKPT_DIR` | Explicit eval checkpoint directory (`config.yaml` + safetensors). |
 | `OPENWAM_ROOT` | Optional OpenWAM source override; defaults to the vendored `OpenWAM/`. |
 | `OPENWAM_DEPLOY_CONFIG` | Optional deploy yaml override; defaults to `OpenWAM/configs/deploy.yaml`. |
+| `OPENWAM_HISTORY_PROFILE` | Optional sampling profile for a matching Memory experiment checkpoint. |
+| `OPENWAM_HISTORY_FOUNDATION_CHECKPOINT` | Matching Foundation safetensors file for the experiment's omitted VAE and text tensors. |
 | `OPENWAM_TRAIN_OVERRIDES` | Extra Hydra overrides forwarded to official `scripts/train.sh`. |
 | `OPENWAM_FINETUNE_CKPT_PATH` | Warm-start directory for official `training.finetune_ckpt_path`. |
 | `OPENWAM_RESUME_CKPT_PATH` | Resume directory for official `training.resume_ckpt_path`. |
@@ -121,3 +123,18 @@ environment and captures the intermediate steps required by the next replan.
 This mode requires a constant executed chunk length and the history-enabled
 OpenWAM checkpoint, including its matching frozen foundation assets.
 Both modes check episode termination after each control action.
+
+For the RoboDojo Memory experiments, set `OPENWAM_HISTORY_PROFILE=B_dense`
+on the policy server and select the corresponding trained checkpoint with
+`OPENWAM_CKPT_DIR`. This profile uses the frame-zero anchor and 16 evenly
+spaced samples, including the current observation, over 175 action steps
+(7 seconds at 25 Hz). The 17 RGB frames produce five history latents. The
+server encodes history in VAE batches of two.
+
+Use `OPENWAM_ROOT` to select the experiment OpenWAM source at
+`82b364bb56832109045da697521c32427d24cf31` and deploy the matching frozen
+foundation assets, including the tokenizer. For the weights-only experiment
+checkpoint, point `OPENWAM_HISTORY_FOUNDATION_CHECKPOINT` at the matching
+Foundation safetensors file. The adapter checks tensor names and shapes and
+loads the combined state strictly. The experiment profile configures the
+history encoder for the policy process. Run one history profile per process.
