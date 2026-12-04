@@ -1,8 +1,7 @@
 policy_name: OpenWAM
 protocol: ws
 # True batch inference: the Isaac client runs num_envs (sim_config.yml, default
-# 10) parallel envs; get_action_batch stacks every running env into ONE
-# engine.generate_batch forward pass.
+# 10) parallel envs; WALL groups envs of equal history length for each forward.
 eval_batch: true
 
 # Server transport: overridden by setup_eval_policy_server.sh per launch.
@@ -38,3 +37,12 @@ default_instruction: follow the instruction
 # true skips checkpoint loading and returns hold-position chunks (protocol
 # debugging only; never valid for a real evaluation).
 allow_dummy_policy: false
+
+# Opt-in evaluation of the WALL variable-history checkpoint (OpenWAM PR #41).
+# The selector runs in a separate Python environment on the policy's GPU.
+wall_history: false
+wall_python: null
+wall_source_root: null
+wall_model_dir: null
+wall_startup_timeout_s: 180
+wall_request_timeout_s: 120

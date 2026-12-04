@@ -4,8 +4,8 @@ Loads the OpenWAM checkpoint in-process through the standard deploy path
 (``openwam.deploy.server.build_server_from_config`` — the same construction
 the JSON WebSocket server and ``scripts/verify_batch_equivalence.py`` use),
 then serves XPolicyLab's batched eval protocol. Every ``get_action_batch``
-call stacks all running envs into ONE ``engine.generate_batch`` forward pass
-(true batch inference, verified contamination-free on real weights).
+call batches running envs through ``engine.generate_batch``. With WALL enabled,
+envs are grouped by their actual history length, then restored to client order.
 
 Coordinate contract (must mirror training — ``openwam/dataloader/robodojo.py``):
 
@@ -37,6 +37,7 @@ import numpy as np
 from XPolicyLab.model_template import ModelTemplate
 from XPolicyLab.utils.checkpoint_resolver import resolve_checkpoint_root
 from XPolicyLab.utils.process_data import get_robot_action_dim_info
+from .wall_history import SelectorProcess, WallHistory, frame_index
 
 POLICY_DIR = Path(__file__).resolve().parent
 # Vendored OpenWAM source tree (weights excluded).
@@ -216,10 +217,14 @@ class Model(ModelTemplate):
         self._order: list[int] = []
 
         self.allow_dummy_policy = _is_true(self.model_cfg.get("allow_dummy_policy", False))
+        self.wall_enabled = _is_true(self.model_cfg.get("wall_history", False))
+        self._wall_history = None
         self._engine = None
         self._wam_policy = None
         self._preprocessor = None
         if self.allow_dummy_policy:
+            if self.wall_enabled:
+                raise ValueError("wall_history requires a real checkpoint; disable allow_dummy_policy")
             print("[OpenWAM] allow_dummy_policy=true; checkpoint loading skipped (protocol debug only).")
             return
 
@@ -236,6 +241,14 @@ class Model(ModelTemplate):
 
         from openwam.deploy.server import _load_deploy_yaml, build_server_from_config
 
+        checkpoint_cfg = OmegaConf.load(Path(ckpt_dir) / "config.yaml")
+        variable = OmegaConf.select(checkpoint_cfg, "model.architecture.variable_history_prefix", default=False)
+        fixed = OmegaConf.select(checkpoint_cfg, "model.architecture.fixed_history_prefix", default=False)
+        if self.wall_enabled and not (variable and fixed):
+            raise ValueError("wall_history requires a checkpoint trained with fixed_history_prefix and variable_history_prefix")
+        if variable and not self.wall_enabled:
+            raise ValueError("This variable-history checkpoint requires wall_history=true and the online selector")
+
         deploy_cfg = _load_deploy_yaml(deploy_config)
         # Correctness-first: batch inference forbids the single-stream /
         # shape-sensitive acceleration paths. Force them off even if the yaml
@@ -251,6 +264,13 @@ class Model(ModelTemplate):
         self._engine = server.engine
         self._wam_policy = server._policy  # for the binary-dim legality projection
         self._preprocessor = server._obs_preprocessor
+        if self.wall_enabled:
+            selector = SelectorProcess.from_config(self.model_cfg, self.openwam_root)
+            try:
+                self._wall_history = WallHistory(selector, self.model_cfg.get("task_name"))
+            except BaseException:
+                selector.close()
+                raise
 
         if self.replan_steps is None:
             horizon = OmegaConf.select(server.cfg, "inference.inference_horizon", default=None)
@@ -264,6 +284,7 @@ class Model(ModelTemplate):
             "replan_steps": self.replan_steps or "full chunk",
             "dit_cache": OmegaConf.select(server.cfg, "optimization.dit_cache.enabled"),
             "compile": OmegaConf.select(server.cfg, "optimization.compile.enabled"),
+            "wall_history": self.wall_enabled,
         }
         print(f"[OpenWAM] initialized | {resolved}")
 
@@ -313,17 +334,26 @@ class Model(ModelTemplate):
         eef20 = self._state_to_eef20(state)
 
         instruction = _decode_instruction(
-            obs.get("instruction", obs.get("task_instruction")), self.default_instruction
+            obs.get("instruction", obs.get("task_instruction", obs.get("instructions"))), self.default_instruction
         )
         return {
             "images": images,
             "prompt": self._format_prompt(instruction),
             "state": eef20.astype(np.float32).tolist(),
+            "instruction": instruction,
         }
 
     def _conditions(self, payload: dict) -> dict:
         """OpenWAM server-equivalent preprocessing: compose multiview + wrap."""
-        obs = self._preprocessor.preprocess(dict(payload))
+        payload = dict(payload)
+        if "history_clip_frames" in payload:
+            # The server preprocessor accepts PIL images, not ndarray clips.
+            # These are already decoded RGB pixels in the checkpoint's layout.
+            payload["history_clip_frames"] = [
+                _to_pil(frame, ctx=f"history_clip_frames[{i}]")
+                for i, frame in enumerate(payload["history_clip_frames"])
+            ]
+        obs = self._preprocessor.preprocess(payload)
         cond = {
             "observation": obs,
             "first_frame_image": [obs["image"]],
@@ -331,6 +361,8 @@ class Model(ModelTemplate):
         }
         if obs.get("state") is not None:
             cond["proprio"] = obs["state"]
+        if "history_clip_frames" in obs:
+            cond["history_clip_frames"] = obs["history_clip_frames"]
         return cond
 
     # ------------------------------------------------------------------
@@ -375,12 +407,27 @@ class Model(ModelTemplate):
             obs_list = [obs_list]
         if not obs_list:
             raise ValueError("update_obs_batch received an empty observation list.")
-        self._batch = {}
-        self._order = []
+        batch, order, observations = {}, [], []
         for index, obs in enumerate(obs_list):
-            env_idx = int(obs.get("env_idx", index))
-            self._batch[env_idx] = self._encode_obs(obs)
-            self._order.append(env_idx)
+            if self._wall_history is not None and ("env_idx" not in obs or "openwam_frame_index" not in obs):
+                raise ValueError("WALL requires env_idx and openwam_frame_index; update the OpenWAM eval client")
+            env_idx = frame_index(obs.get("env_idx", index), "env_idx")
+            if env_idx in batch:
+                raise ValueError("Duplicate env_idx in observation batch")
+            payload = self._encode_obs(obs)
+            batch[env_idx] = payload
+            order.append(env_idx)
+            if self._wall_history is not None:
+                observations.append(dict(
+                    env_idx=env_idx, frame_index=obs["openwam_frame_index"],
+                    instruction=payload["instruction"], head_rgb=np.asarray(payload["images"]["head_camera"]),
+                    multiview_rgb=np.asarray(self._preprocessor.preprocess_images(payload["images"])),
+                ))
+        if self._wall_history is not None:
+            self._wall_history.observe_batch(observations)
+            for env_idx, payload in batch.items():
+                payload["history_clip_frames"] = self._wall_history.clip(env_idx)
+        self._batch, self._order = batch, order
 
     def get_action(self):
         env_idx = self._order[0] if self._order else 0
@@ -408,16 +455,27 @@ class Model(ModelTemplate):
             return [self._hold_position_chunk(p) for p in payloads]
 
         conditions = [self._conditions(p) for p in payloads]
-        result = self._engine.generate_batch(conditions)
-        actions = result["actions"]
-        if hasattr(actions, "cpu"):
-            actions = actions.detach().cpu().numpy()
-        actions = np.asarray(actions)
-        if actions.ndim != 3 or actions.shape[0] != len(env_idx_list) or actions.shape[2] != _EEF20_DIM:
-            raise RuntimeError(
-                f"generate_batch returned actions of shape {actions.shape}; "
-                f"expected (B={len(env_idx_list)}, T, {_EEF20_DIM})."
-            )
+        groups = {}
+        for index, cond in enumerate(conditions):
+            length = len(cond.get("history_clip_frames", ()))
+            groups.setdefault(length, []).append(index)
+        ordered_actions = [None] * len(conditions)
+        horizon = None
+        for indices in groups.values():
+            result = self._engine.generate_batch([conditions[i] for i in indices])
+            actions = result["actions"]
+            if hasattr(actions, "cpu"):
+                actions = actions.detach().cpu().numpy()
+            actions = np.asarray(actions)
+            if (actions.ndim != 3 or actions.shape[0] != len(indices) or actions.shape[2] != _EEF20_DIM
+                    or actions.shape[1] == 0 or not np.isfinite(actions).all()):
+                raise RuntimeError(f"generate_batch returned invalid actions; expected ({len(indices)}, T>0, {_EEF20_DIM}), got {actions.shape}")
+            if horizon is not None and actions.shape[1] != horizon:
+                raise RuntimeError("History-length groups returned different action horizons")
+            horizon = actions.shape[1]
+            for row, index in enumerate(indices):
+                ordered_actions[index] = actions[row]
+        actions = np.stack(ordered_actions)
         # Same final legality projection the OpenWAM server applies (no-op when
         # the checkpoint declares no binary command dims).
         actions = self._wam_policy._project_binary_dims(actions)
@@ -428,5 +486,11 @@ class Model(ModelTemplate):
         return [self._eef20_chunk_to_native(actions[b, :n_exec]) for b in range(actions.shape[0])]
 
     def reset(self):
+        if self._wall_history is not None:
+            self._wall_history.reset()
         self._batch = {}
         self._order = []
+
+    def close(self):
+        if self._wall_history is not None:
+            self._wall_history.close()

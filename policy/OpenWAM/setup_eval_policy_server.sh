@@ -70,7 +70,7 @@ else
     PYTHON_BIN="python"
 fi
 
-action_dim=$(bash "${UTILS_DIR}/get_action_dim.sh" "${BENCH_ROOT}" "${env_cfg_type}")
+action_dim=$(bash "${UTILS_DIR}/get_action_dim.sh" "${BENCH_ROOT}" "${env_cfg_type}" "${action_type}")
 echo -e "\033[33m[SERVER] action_dim=${action_dim}\033[0m"
 
 # Scope env vars to this server process only; never export them in the
@@ -97,4 +97,10 @@ exec env \
             openwam_root="${OPENWAM_ROOT}" \
             ckpt_dir="${ckpt_dir}" \
             openwam_deploy_config="${openwam_deploy_config}" \
-            allow_dummy_policy="${allow_dummy_policy}"
+            allow_dummy_policy="${allow_dummy_policy}" \
+            wall_history="${OPENWAM_WALL_HISTORY:-false}" \
+            wall_python="${OPENWAM_WALL_PYTHON:-null}" \
+            wall_source_root="${OPENWAM_WALL_SOURCE_ROOT:-null}" \
+            wall_model_dir="${OPENWAM_WALL_MODEL_DIR:-null}" \
+            wall_startup_timeout_s="${OPENWAM_WALL_STARTUP_TIMEOUT_S:-180}" \
+            wall_request_timeout_s="${OPENWAM_WALL_REQUEST_TIMEOUT_S:-120}"
