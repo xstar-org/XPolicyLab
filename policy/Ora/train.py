@@ -42,7 +42,7 @@ def train(args):
     world = int(os.environ.get("WORLD_SIZE", "1"))
     torch.cuda.set_device(rank)
     if world > 1:
-        dist.init_process_group("nccl")
+        dist.init_process_group(args.backend)
     torch.manual_seed(args.seed)
     rng = random.Random(args.seed + rank)
     fmt = Format(args.base)
@@ -104,6 +104,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     for name in ["base", "index", "output"]:
         p.add_argument("--" + name, type=Path, required=True)
+    p.add_argument("--backend", choices=["nccl", "gloo"], default="nccl")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--rank", type=int, default=8)
     p.add_argument("--lr", type=float, default=1e-4)

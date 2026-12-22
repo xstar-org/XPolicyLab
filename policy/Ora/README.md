@@ -34,6 +34,8 @@ export ORA_BASE="$PWD/checkpoints/Ora-BF16"
 bash train.sh RoboDojo bowls arx_x5 ee 1 0,1,2,3 --steps 500 --turns 3 --lr 0.0001 --rank 8
 ```
 
+Multi-GPU training defaults to NCCL. Append `--backend gloo` to use Gloo on a host where NCCL initialization fails.
+
 This writes the adapter and recipe under `checkpoints/RoboDojo-bowls-arx_x5-ee-1/`. Keep the base model available. Set `ORA_BASE` if its location changes.
 
 ## Evaluation
