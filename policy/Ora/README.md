@@ -1,0 +1,62 @@
+# Ora
+
+**Contributor:** XPolicyLab adapter contributors | **Paper:** [Ora](https://ora-omni.github.io) | **arXiv:** unavailable | **Original code:** [amazon-far/Ora](https://github.com/amazon-far/Ora)
+
+This adapter runs the BF16 policy for RoboDojo simulation with `arx_x5` and `ee`. Each environment keeps a separate Qwen3.5 attention and recurrent cache. The local training recipe learns an action-only LoRA from demonstrations.
+
+Shared conventions — argument meanings, checkpoint naming, split-machine deployment, `EVAL_ENV_TYPE` — are documented in the [XPolicyLab README](../../README.md). Official results: [RoboDojo LeaderBoard](https://robodojo-benchmark.com/LeaderBoard).
+
+## Installation
+
+Use a Python 3.11 policy environment with a CUDA build of PyTorch suitable for the GPU. The installer checks out the pinned upstream FSQ package in `.upstream/Ora`. The scripts add its parent to PYTHONPATH.
+
+```bash
+cd XPolicyLab/policy/Ora
+bash install.sh
+bash download.sh
+```
+
+## Data Processing
+
+Use the official simulation training HDF5 release. The indexer reads measured end-effector poses, grippers, three RGB streams and instructions. It needs neither a LeRobot conversion nor evaluation trajectories. Point the root at a training split only. The optional fifth argument limits the number of episodes in sorted order.
+
+```bash
+export ORA_TRAIN_ROOT=/datasets/data/RoboDojo/stack_bowls/arx_x5/data
+bash process_data.sh RoboDojo bowls arx_x5 ee 32
+```
+
+## Training
+
+Each rank uses one GPU. A sample contains consecutive turns from one episode. Each predicts five FSQ tokens for the next five measured poses, relative to the observation at that turn. Cross-entropy is restricted to the action vocabulary. The vision tower and codec stay frozen.
+
+```bash
+export ORA_BASE="$PWD/checkpoints/Ora-BF16"
+bash train.sh RoboDojo bowls arx_x5 ee 1 0,1,2,3 --steps 500 --turns 3 --lr 0.0001 --rank 8
+```
+
+This writes the adapter and recipe under `checkpoints/RoboDojo-bowls-arx_x5-ee-1/`. Keep the base model available. Set `ORA_BASE` if its location changes.
+
+## Evaluation
+
+```bash
+EVAL_ENV_TYPE=debug bash eval.sh RoboDojo stack_bowls Ora-BF16 arx_x5 ee 1 0 1 ora sim
+EVAL_ENV_TYPE=sim bash eval.sh RoboDojo stack_bowls Ora-BF16 arx_x5 ee 1 0 1 ora sim
+EVAL_ENV_TYPE=sim bash eval.sh RoboDojo stack_bowls bowls arx_x5 ee 1 0 1 ora sim
+```
+
+## Configuration
+
+- The base checkpoint directory must include the processor, tokenizer, action_config.json, norm_stats.json, action_tokenizer.pt and model.safetensors from [Ora-BF16](https://huggingface.co/Amazon-FAR/Ora-BF16).
+- `device` defaults to cuda:0 inside the selected visible GPU set. `adapter_path` or `ORA_ADAPTER` loads a PEFT adapter on an explicitly selected base. Leave both unset when selecting a trained run by name.
+- `context_tokens` defaults to 65,536 per active environment. The adapter starts a fresh segment with the instruction when a complete turn would exceed the limit. Reset clears all streams. Run one server per simulator client. Use a small environment count because cache memory grows with every active turn.
+- `eval_batch` enables the active-environment interface. Predictions run serially on independent caches. A client can set `request_timeout_s` to 600 for longer batches.
+
+## Notes
+
+This is greedy direct-action inference using Transformers. It preserves image, proprioception and action history, with no free-form reasoning, speculative decoding or upstream million-token eviction runtime. One chunk runs for five native simulator steps. ARX at 25 Hz differs from YAM at 30 Hz. The mapping aligns base midpoints and tool axes with a 145 mm X5 grasp offset. Camera geometry and gripper mechanics still differ across robots. Evaluate in simulation only.
+
+To verify cached predictions against full replay on CPU, run the following from this directory after installation. It uses the real tokenizer and a small randomly initialized backbone.
+
+```bash
+OMP_NUM_THREADS=2 PYTHONPATH="$PWD/../..:$PWD/.upstream/Ora/ora/models/tokenizers" python -m XPolicyLab.policy.Ora.check_cache checkpoints/Ora-BF16
+```
