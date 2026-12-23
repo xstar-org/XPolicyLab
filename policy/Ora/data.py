@@ -56,14 +56,19 @@ def example(fmt, f, start, turns):
     def state(i):
         return {key: val[i] for key, val in states.items()}
 
-    text = f["instruction"][()]
+    def read_rgb(key, t):
+        return decode_image_bit(f[f"vision/{key}/colors"][start + t])
+
+    return encode_window(fmt, turns, state, read_rgb, f["instruction"][()])
+
+
+def encode_window(fmt, turns, state, read_rgb, text):
+    """Teacher-force a contiguous window from an RGB and measured-state source."""
+    n = turns * fmt.steps + 1
     ids, types, pixels, grids, labels, indices = [], [], [], [], [], []
     cursor = 0
     for t in range(0, n - 1, fmt.steps):
-        vision = {
-            key: {"color": decode_image_bit(f[f"vision/{key}/colors"][start + t])}
-            for key in CAMERAS.values()
-        }
+        vision = {key: {"color": read_rgb(key, t)} for key in CAMERAS.values()}
         anchor, inputs = fmt.turn(
             {"state": state(t), "vision": vision, "instruction": text}, t == 0
         )
