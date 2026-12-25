@@ -62,3 +62,22 @@ To verify cached predictions against full replay on CPU, run the following from 
 ```bash
 OMP_NUM_THREADS=2 PYTHONPATH="$PWD/../..:$PWD/.upstream/Ora/ora/models/tokenizers" python -m XPolicyLab.policy.Ora.check_cache checkpoints/Ora-BF16
 ```
+
+## Full fine-tuning and four-GPU evaluation
+
+The action-only LoRA example above is independent of the [full-parameter OpenWAM recipe](https://github.com/xstar-org/OpenWAM/pull/60).
+For a BF16 export, use the prepared RoboDojo image and shared suite. Set these absolute paths in the job environment:
+
+- `ORA_ROOT` is the deployment root containing `mf-eval/suite`, including the pinned `tools/tune.py`, GPU mapping helper, Isaac Lab dependencies, graphics assets and simulation client.
+- `ORA_WEIGHTS` is a complete Ora model directory with model.safetensors and tokenizer assets. Set `ORA_NAME` to the checkpoint label.
+- `ORA_DEPS` contains the policy environment's `compat` and `deps` directories. The XPolicyLab checkout must be next to the matching env_cfg.
+- For memory only, `MEMROOT` points to the prepared training-layout pack with `private/runtime/RoboDojo` and `inputs/memory-layout-repro`. This copy must enable all 100 layouts per task and the conveyor velocity fix. The pack is not distributed in this repository.
+
+Run one command per four-GPU job from the repository root. Use an unused absolute `ORA_OUTPUT` if the scheduler does not supply SLURM_JOB_ID.
+
+```bash
+bash policy/Ora/robodojo/run.sh standard
+bash policy/Ora/robodojo/run.sh memory
+```
+
+GPU 0 serves six local sockets. Each of three simulation GPUs hosts two workers with five environments each. KV pages and recurrent state are keyed by worker and environment. The standard plan requests 2,100 episodes at seed 1. The memory plan requests 600 reconstructed training layouts at seed 1515. Compare only shared, scored layout IDs. PARTIAL is cumulative per task and attempt. DONE replaces that count. REPORT is the final aggregate. Do not sum successive PARTIAL lines.
