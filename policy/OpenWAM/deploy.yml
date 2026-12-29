@@ -4,6 +4,8 @@ protocol: ws
 # 10) parallel envs; get_action_batch stacks every running env into ONE
 # engine.generate_batch forward pass.
 eval_batch: true
+# Each batch contains its entire observation, including any client-side history.
+isolated_batch: true
 
 # Server transport: overridden by setup_eval_policy_server.sh per launch.
 port: null

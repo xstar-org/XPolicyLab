@@ -426,6 +426,10 @@ class Model(ModelTemplate):
         payloads = [self._batch[e] for e in env_idx_list]
         return self._generate_actions(payloads)
 
+    def infer_isolated_batch(self, observations):
+        """Encode and infer one client's batch without sharing observation slots."""
+        return self._generate_actions([self._encode_obs(obs) for obs in observations])
+
     def infer_batch_from_cached_obs(self, observations):
         """Generate one action chunk per environment, with its current observation last."""
         payloads = [
@@ -461,4 +465,4 @@ class Model(ModelTemplate):
     def reset(self):
         self._batch = {}
         self._order = []
-        return self._rollout_config
+        return self._rollout_config or {"isolated_batch": True}

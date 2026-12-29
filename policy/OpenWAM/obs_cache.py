@@ -7,17 +7,19 @@ class OpenWAMRolloutClient:
     def __init__(self, model_client):
         self._client = model_client
         self._obs_cache = None
+        self._isolated = False
 
     def call(self, func_name, obs=None):
         if func_name == "reset":
             result = self._client.call(func_name=func_name)
             spec = result.get("openwam_fixed_history") if isinstance(result, dict) else None
             self._obs_cache = ObsCache(**spec) if spec is not None else None
+            self._isolated = isinstance(result, dict) and result.get("isolated_batch") is True
             self.step = 0
             self.observations = {}
             return result
 
-        if self._obs_cache is not None:
+        if self._isolated or self._obs_cache is not None:
             if func_name in {"update_obs", "update_obs_batch"}:
                 return self._update_obs_batch(obs)
             if func_name == "get_action":
@@ -50,6 +52,10 @@ class OpenWAMRolloutClient:
         observations = self.observations.values() if env_ids is None else (
             self.observations[int(env_idx)] for env_idx in env_ids
         )
+        if self._isolated:
+            batch = list(observations)
+            self.observations.clear()
+            return self._client.call(func_name="infer_isolated_batch", obs=batch)
         payload = self._obs_cache.request(self.step, list(observations))
         return self._client.call(func_name="infer_batch_from_cached_obs", obs=payload)
 
