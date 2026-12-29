@@ -80,6 +80,23 @@ class CadenceTests(unittest.TestCase):
         self.assertEqual(env.counts, {0: 2, 4: 9})
         self.assertEqual(env.reads, [[(0, 0), (4, 0)], [(4, 4)], [(4, 8)]])
 
+    def test_clients_can_reuse_env_indices_without_sharing_observations(self):
+        class Server:
+            def call(self, func_name, obs=None):
+                if func_name == "reset":
+                    return {"isolated_batch": True}
+                assert func_name == "infer_isolated_batch"
+                return [row["value"] for row in obs]
+
+        server = Server()
+        a, b = [deploy.OpenWAMRolloutClient(server) for _ in range(2)]
+        a.call("reset")
+        a.call("update_obs_batch", [{"env_idx": 0, "value": 1}, {"env_idx": 4, "value": 2}])
+        b.call("reset")
+        b.call("update_obs", {"env_idx": 0, "value": 3})
+        self.assertEqual(a.call("get_action_batch", [4, 0]), [2, 1])
+        self.assertEqual(b.call("get_action"), 3)
+
     def test_empty_chunks_fail_without_spinning(self):
         for loop in (deploy.eval_one_episode, deploy.eval_one_episode_batch):
             with self.assertRaises(ValueError):

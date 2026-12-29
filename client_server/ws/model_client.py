@@ -189,7 +189,7 @@ class WsModelClient:
                 step=self._step,
             )
         )
-        if func_name in {"get_action", "get_action_batch"}:
+        if func_name in {"get_action", "get_action_batch", "infer_isolated_batch"}:
             self._step += 1
         return response.payload.get("result")
 
