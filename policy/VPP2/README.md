@@ -247,3 +247,13 @@ For complete native-rate capture, leave `VPP2_NATIVE_FRAME_SAMPLING` unset or se
 it to `0`. No duplicate images are inserted to represent skipped frames. Reducing renderer updates can change temporal rendering
 state, so identical history indices do **not** establish pixel or task-score
 equivalence. This option is experimental and requires per-task effect validation.
+
+### Sim Forge
+
+The branch publishes `sim_forge.json` and starts `sim_forge.py` with three
+visible GPUs. The launcher forwards the task, port and checkpoint to
+`launch_policy.py` and assigns local devices 1 and 2 to the video model.
+Place the default `joint2b_s100000` bundle and `Wan2.1-I2V-14B-480P` under
+`SF_ROOT/artifacts/checkpoints/`. Use `ckpt_path` for an alternate bundle.
+The supported `policy_params` keys are `num_inference_steps`, `sigma_shift`
+and `replan_steps`, mapped to `--steps`, `--shift` and `--replan`.

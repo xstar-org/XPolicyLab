@@ -121,3 +121,13 @@ environment and captures the intermediate steps required by the next replan.
 This mode requires a constant executed chunk length and the history-enabled
 OpenWAM checkpoint, including its matching frozen foundation assets.
 Both modes check episode termination after each control action.
+
+### Sim Forge
+
+The branch publishes `sim_forge.json` and starts `sim_forge.py` on one assigned GPU.
+The launcher reads the task JSON from `SF_SPEC` and binds the WebSocket server to
+loopback on `SF_PORT`. Set `ckpt_path` to a complete checkpoint directory or
+provide `artifacts/checkpoints/job-36-60000` under `SF_ROOT`. The default engine
+is `code/deps/OpenWAM`. Use `OPENWAM_ROOT` and `OPENWAM_DEPLOY_CONFIG` to select
+the engine and deployment configuration. Inference overrides such as
+`replan_steps` go in `policy_params`.

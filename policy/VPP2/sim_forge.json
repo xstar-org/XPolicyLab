@@ -1,0 +1,4 @@
+{
+  "environments": ["RoboDojo"],
+  "policy_gpus": 3
+}
