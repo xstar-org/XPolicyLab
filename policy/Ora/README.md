@@ -103,3 +103,7 @@ python replay.py episode_0000000.trace.json episode_0000000_cam_{head,left_wrist
 ```
 
 The HTML embeds the recordings. Share it only with users authorized to see the source data. A single mosaic MP4 is also supported. Reference captures with `turns_meta` and a transcript use `--stride 1` for evaluation and `--stride 5` for the training sample. The training view shows distances to ground truth when available. Action-only recordings cannot recover original token IDs.
+
+### RoboDojo deployment
+
+The `robodojo` section in [deploy.yml](deploy.yml) declares GPU requirements and sample parameters. Supply an explicit checkpoint path. The example enables pinned opening context.

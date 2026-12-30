@@ -16,3 +16,7 @@ device: cuda:0
 adapter_path: null
 request_timeout_s: 600
 pin_opening: false
+
+robodojo:
+  policy_gpus: 1
+  example: {pin_opening: true, context_tokens: 105000}

@@ -206,3 +206,7 @@ Changing them changes the evaluation setting.
 Observation history is recorded once per action and isolated by client ID.
 Keep `eval_batch: false`: vectorized environment batch methods are explicitly
 unsupported. Multiple independent clients can share one policy server.
+
+### RoboDojo deployment
+
+The `robodojo` section in [deploy.yml](deploy.yml) declares GPU requirements and sample parameters. The launcher uses three GPUs and maps inference parameters to its native command-line flags.

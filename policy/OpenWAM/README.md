@@ -103,3 +103,7 @@ bash eval.sh RoboDojo stack_bowls New_OpenWAM_RoboDojo_SFT_60k arx_x5 ee 0 0 0 \
 | `OPENWAM_ALLOW_DUMMY_POLICY` | Debug-only: skip checkpoint load and return hold-position chunks. |
 
 `eval_batch: true` stacks every running env into one `engine.generate_batch` forward. `model.py` re-forces `dit_cache` / `compile` / `decode_video` off and `inference_mode=sync`. `device: cuda` loads Wan, UMT5-XXL, and ActionDiT on GPU, matching official OpenWAM deploy.
+
+### RoboDojo deployment
+
+The `robodojo` section in [deploy.yml](deploy.yml) declares GPU requirements and sample parameters. Defaults to `job-36-60000`. Set `OPENWAM_ROOT` or `OPENWAM_DEPLOY_CONFIG` to override engine paths.
