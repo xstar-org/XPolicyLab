@@ -221,7 +221,7 @@ def test_trace_uses_decoder_tokens_without_changing_commands(monkeypatch):
     assert t["cached"] == 388 and t["position"] == 172
     assert t["g"][0] == [0.25, 0.25]
     assert list(t["images"].values()) == [108, 64, 64] and len(t["state"]) == 20
-    assert render_turn(t).count("<td>a") == 5
+    assert render_turn(t).count("data-tone='violet'") == 5
 
 
 def test_portable_replay_ignores_supplied_html(tmp_path):

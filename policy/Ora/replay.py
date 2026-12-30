@@ -22,7 +22,9 @@ def render_turn(t):
         ("lat_ms", "推理耗时 ms"),
     ):
         if key in t:
-            parts.append(f"　<span>{label} <b>{escape(str(t[key]))}</b></span>")
+            parts.append(
+                f"　<span data-tone='neutral'>{label} <b>{escape(str(t[key]))}</b></span>"
+            )
     parts.append(f"<p>{escape(t['prompt'])}</p>")
     for key, label in (
         ("base_0_rgb", "主"),
@@ -30,9 +32,11 @@ def render_turn(t):
         ("right_wrist_0_rgb", "右腕"),
     ):
         if key in t["images"]:
-            parts.append(f"<span>{label} {int(t['images'][key])}</span>　")
+            parts.append(
+                f"<span data-tone='blue'>{label} {int(t['images'][key])}</span>　"
+            )
     state = " ".join(f"{int(x):03}" for x in t["state"])
-    parts.append(f"<p><code>State {state}</code></p>")
+    parts.append(f"<p><code data-tone='green'>State {state}</code></p>")
     last = "误差 L/R · mm" if gt else "夹爪 L/R"
     parts.append(
         f"<table><thead><tr><th>FSQ</th><th>左臂 Δxyz · mm</th><th>右臂 Δxyz · mm</th><th>{last}</th></tr></thead><tbody>"
@@ -45,7 +49,7 @@ def render_turn(t):
         )
         suffix = " / ".join(f"{n:.2f}" for n in extra)
         parts.append(
-            f"<tr><td>a{int(token)}</td><td>{xyz(t['L'][i])}</td><td>{xyz(t['R'][i])}</td><td>{suffix}</td></tr>"
+            f"<tr><td data-tone='violet'>a{int(token)}</td><td>{xyz(t['L'][i])}</td><td>{xyz(t['R'][i])}</td><td>{suffix}</td></tr>"
         )
     return "".join(parts) + "</tbody></table>"
 
