@@ -1,0 +1,100 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Ora · 动作回放</title>
+<style>
+*{box-sizing:border-box}body{background:#f2f5fa;color:#172741;margin:0 auto;max-width:1540px;padding:28px;font:14px/1.55 system-ui,sans-serif}
+header,nav,section{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{margin-bottom:18px}header b{font-size:22px}header span{color:#586b85}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(520px,1fr);gap:18px;align-items:start}
+article{background:white;box-shadow:0 2px 8px #1638670a;border:1px solid #dde5ef;border-radius:14px;overflow:hidden;padding:18px}
+#cams{display:grid;grid-template-columns:1fr 1fr;background:#101722;border-radius:8px;overflow:hidden;gap:2px}
+video{width:100%;display:block}video:first-child{grid-column:span 2}input{width:100%;margin:18px 0;accent-color:#315dd4}
+button{border:1px solid #ccd8eb;padding:6px 11px;border-radius:7px;background:white;color:inherit;cursor:pointer}
+button:hover,#play{color:white;background:#315dd4}button:disabled{opacity:.4;cursor:default}
+nav strong,nav output,section strong{margin-right:auto}output,code,td,#history{font:13px/1.55 ui-monospace,monospace}
+#ticks{display:flex;gap:1px;margin:15px 0}#ticks button{flex:1;min-width:0;height:20px;padding:0;border:0;background:#e0e7f1;border-radius:1px}
+#ticks .past{background:#91aceb}#ticks .current,#ticks button:hover{background:#2552d6}
+#history{overflow:auto;max-height:185px;margin:12px 0}#history button{display:flex;width:100%;align-items:center;border:0;gap:6px;background:white;color:#556781;padding:5px 3px}
+#history b{width:40px;text-align:left}#history button:last-child,#history button:hover{background:#eef3ff;color:#18326b}
+i,#detail span{display:inline-block;font-style:normal;border-radius:4px;padding:2px 6px;white-space:nowrap}
+.view{background:#e0edfe;color:#255898}.state{background:#daf4ed;color:#14674f}.action{background:#f1e7ff;color:#6833a7}
+#detail span{background:#edf2fa}code{display:block;overflow-wrap:anywhere;color:#14674f;background:#f1f8f6;padding:8px}
+table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap}th,td{padding:8px 5px;border-bottom:1px solid #e7edf5}th{font-size:13px;background:#f4f7fb}td:first-child{color:#6833a7}
+#detail{overflow:auto}small{display:block;color:#62748a;margin-top:14px}
+@media(max-width:1050px){main{grid-template-columns:100%}body{padding:12px}}
+</style>
+<header><b>Ora　动作回放</b><span id="summary"></span></header>
+<main><article><div id="cams"></div>
+<input type="range" id="scrub" min="0" step="1" value="0" aria-label="录像帧">
+<nav><output id="clock"></output><button id="play">播放</button><button id="prevFrame">上一帧</button><button id="nextFrame">下一帧</button></nav></article>
+<article><nav><strong id="counter"></strong><button id="prev">上一轮</button><button id="next">下一轮</button></nav>
+<div id="ticks"></div>
+<section><strong>上下文</strong><i class="view">图像</i><i class="state">状态</i><i class="action">动作</i><button id="fold">展开历史</button></section>
+<div id="history"></div><div id="detail"></div>
+<small>折叠仅改变历史显示。双臂位移以本轮实测末端位姿为基准。</small>
+</article></main>
+<script>
+const {rows,media,fps}=__ORA_DATA__;
+const $=id=>document.getElementById(id);
+const videos=media.map(src=>{
+  const v=document.createElement('video');v.muted=true;v.playsInline=true;
+  v.src='data:video/mp4;base64,'+src;$('cams').append(v);return v;
+});
+const master=videos[0],last=rows.length-1;
+let current=-1,expanded=false,limit=rows[last].frame;
+$('summary').textContent=rows.length+' 轮　·　'+fps+' fps';
+const ticks=rows.map((r,i)=>{
+  const b=document.createElement('button');b.title='Turn '+i;b.setAttribute('aria-label',b.title);
+  b.onclick=()=>jump(i);$('ticks').append(b);return b;
+});
+function historyRows(){
+  const list=$('history');list.replaceChildren();
+  for(let i=expanded?0:Math.max(0,current-2);i<=current;i++){
+    const r=rows[i],b=document.createElement('button');
+    b.onclick=()=>jump(i);
+    function add(tag,cls,text){
+      const n=document.createElement(tag);n.className=cls;n.textContent=text;b.append(n);
+    }
+    add('b','','T'+i);
+    r.views.forEach((n,k)=>add('i','view',['主 ','左 ','右 '][k]+n));
+    add('i','state','State');add('i','action',r.tokens.map(t=>'a'+t).join(' '));
+    list.append(b);
+  }
+  list.scrollTop=list.scrollHeight;
+  $('fold').textContent=expanded?'收起历史':'展开历史';
+}
+function show(frame,index){
+  $('scrub').value=frame;$('clock').textContent='帧 '+frame+' / '+limit+'　'+(frame/fps).toFixed(2)+' s';
+  if(index===undefined)index=Math.max(0,rows.findLastIndex(r=>r.frame<=frame));
+  if(current===index)return;
+  current=index;$('counter').textContent='Turn '+index+' / '+last;
+  $('prev').disabled=!index;$('next').disabled=index===last;
+  ticks.forEach((b,i)=>b.className=i<index?'past':i===index?'current':'');
+  $('detail').innerHTML=rows[index].html;historyRows();
+}
+function stop(){videos.forEach(v=>v.pause());$('play').textContent='播放'}
+function seek(frame,index){
+  stop();frame=Math.max(0,Math.min(frame,limit));
+  videos.forEach(v=>v.currentTime=(frame+.01)/fps);show(frame,index);
+}
+function jump(i){if(rows[i])seek(rows[i].frame,i)}
+function sync(){
+  if(master.paused)return;
+  show(Math.min(limit,Math.floor(master.currentTime*fps+.0001)));
+  for(const v of videos.slice(1))if(!v.seeking&&Math.abs(v.currentTime-master.currentTime)>.08)v.currentTime=master.currentTime;
+  requestAnimationFrame(sync);
+}
+$('play').onclick=async()=>{
+  if(!master.paused)return stop();
+  if(master.ended)seek(0);
+  try{await Promise.all(videos.map(v=>v.play()));$('play').textContent='暂停';sync()}
+  catch{stop();$('clock').textContent='录像加载失败'}
+};
+master.onended=()=>{stop();show(limit)};
+function ready(){limit=Math.round(master.duration*fps)-1;$('scrub').max=limit;show(0)}
+master.onloadedmetadata=ready;if(master.readyState)ready();
+$('prev').onclick=()=>jump(current-1);$('next').onclick=()=>jump(current+1);
+$('prevFrame').onclick=()=>seek(+$('scrub').value-1);$('nextFrame').onclick=()=>seek(+$('scrub').value+1);
+$('scrub').oninput=e=>seek(+e.target.value);
+$('fold').onclick=()=>{expanded=!expanded;historyRows()};show(0);
+</script></html>

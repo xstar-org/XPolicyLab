@@ -13,6 +13,7 @@ class Stream:
     position: int = 0
     pending: object = None
     turns: int = 0
+    pinned: int | None = None
 
 
 def append(model, stream, ids, *, positions=None, **media):
@@ -37,7 +38,20 @@ def append(model, stream, ids, *, positions=None, **media):
     return result.logits[:, -1]
 
 
-def sample(model, stream, inputs, fmt):
+def pin_first_turn(stream):
+    """Evict later attention KV while retaining recurrent state and RoPE progress."""
+    if stream.pinned is None:
+        stream.pinned = stream.cache.get_seq_length()
+    else:
+        for layer in stream.cache.layers:
+            keys = getattr(layer, "keys", None)
+            if keys is not None and keys.numel() and keys.shape[2] > stream.pinned:
+                layer.keys = keys[:, :, : stream.pinned].contiguous()
+                layer.values = layer.values[:, :, : stream.pinned].contiguous()
+    stream.length = stream.cache.get_seq_length()
+
+
+def sample(model, stream, inputs, fmt, *, pin_opening=False):
     """Fold the final action and assistant delimiter into the next prefill."""
     ids = inputs["input_ids"]
     types = inputs["mm_token_type_ids"]
@@ -69,5 +83,10 @@ def sample(model, stream, inputs, fmt):
     if not torch.stack(finite).all():
         raise FloatingPointError("Non-finite Ora action logits")
     stream.pending = torch.cat([tokens[-1], ids.new_tensor([fmt.end])], dim=1)
+    if pin_opening:
+        append(model, stream, stream.pending)
+        stream.position += stream.pending.shape[1]
+        stream.pending = None
+        pin_first_turn(stream)
     stream.turns += 1
     return torch.cat(tokens, dim=1)

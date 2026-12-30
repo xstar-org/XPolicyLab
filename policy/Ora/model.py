@@ -2,6 +2,7 @@
 
 import json
 import os
+import time
 from pathlib import Path
 
 import torch
@@ -47,6 +48,7 @@ class Model(ModelTemplate):
             dtype=torch.bfloat16,
             attn_implementation="sdpa",
         ).eval()
+        self.pin_opening = model_cfg.get("pin_opening", False) is True
         self.limit = int(model_cfg.get("context_tokens", 65536))
         if not 0 < self.limit <= self.model.config.text_config.max_position_embeddings:
             raise ValueError("Invalid Ora context_tokens")
@@ -81,6 +83,11 @@ class Model(ModelTemplate):
         return self.get_action_batch()[0]
 
     def get_action_batch(self, env_idx_list=None):
+        # A plain list keeps the standard action-only response. Request
+        # decoder metadata explicitly, in the same timed inference call.
+        trace = isinstance(env_idx_list, dict) and env_idx_list.get("trace") is True
+        if trace:
+            env_idx_list = env_idx_list["ids"]
         ids = (
             list(self.observations)
             if env_idx_list is None
@@ -93,6 +100,11 @@ class Model(ModelTemplate):
         ):
             raise ValueError("Invalid active environment list")
         try:
+            if trace:
+                return [
+                    self._predict(i, self.observations.pop(i), capture=True)
+                    for i in ids
+                ]
             return [self._predict(i, self.observations.pop(i)) for i in ids]
         except Exception:
             # A partial forward can mutate both recurrent and attention states.
@@ -104,12 +116,14 @@ class Model(ModelTemplate):
         return self.get_action_batch()
 
     @torch.inference_mode()
-    def _predict(self, idx, obs):
+    def _predict(self, idx, obs, capture=False):
+        start = time.perf_counter()
+        trace = {} if capture else None
         task = instruction(obs)
         stream = self.streams.get(idx)
         if stream is None or stream.instruction != task:
             stream = Stream(task)
-        anchor, inputs = self.fmt.turn(obs, stream.turns == 0)
+        anchor, inputs = self.fmt.turn(obs, stream.turns == 0, trace)
         reserve = self.fmt.steps + len(self.fmt.end)
         prefix = 0 if stream.pending is None else stream.pending.shape[1]
         if stream.length + prefix + inputs["input_ids"].shape[1] + reserve > self.limit:
@@ -118,14 +132,35 @@ class Model(ModelTemplate):
                 flush=True,
             )
             stream = Stream(task)
-            anchor, inputs = self.fmt.turn(obs, True)
+            anchor, inputs = self.fmt.turn(obs, True, trace)
             if inputs["input_ids"].shape[1] + reserve > self.limit:
                 raise ValueError("context_tokens too small for an opening observation")
-        tokens = sample(self.model, stream, inputs.to(self.device), self.fmt)
+        tokens = sample(
+            self.model,
+            stream,
+            inputs.to(self.device),
+            self.fmt,
+            pin_opening=self.pin_opening,
+        )
         self.streams[idx] = stream
         if stream.turns in (1, 2) or stream.turns % 50 == 0:
             print(
                 f"Ora env={idx} turns={stream.turns} cached={stream.length} position={stream.position}",
                 flush=True,
             )
-        return decode(anchor, self.fmt.actions(tokens))
+        relative = self.fmt.actions(tokens)
+        actions = decode(anchor, relative)
+        if trace is None:
+            return actions
+        trace.update(
+            step=stream.turns - 1,
+            prompt=task,
+            cached=stream.length,
+            position=stream.position,
+            lat_ms=round((time.perf_counter() - start) * 1000, 1),
+            local_tokens=[x - self.fmt.start for x in tokens[0].tolist()],
+            L=(relative[:, :3] * 1000).tolist(),
+            R=(relative[:, 10:13] * 1000).tolist(),
+            g=relative[:, [9, 19]].tolist(),
+        )
+        return {"actions": actions, "trace": trace}
