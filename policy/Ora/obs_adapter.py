@@ -62,7 +62,7 @@ class Format:
             "<|im_end|>\n", add_special_tokens=False
         )
 
-    def turn(self, obs, opening):
+    def turn(self, obs, opening, trace=None):
         anchor = encode(obs["state"])
         norm = (anchor - self.lo) / (self.hi - self.lo + 1e-6) * 2 - 1
         bins = np.clip(np.digitize(norm, np.linspace(-1, 1, 257)[:-1]) - 1, 0, 255)
@@ -93,7 +93,15 @@ class Format:
             add_generation_prompt=True,
             is_action_generation=True,
         )
-        return anchor, self.processor(text=[prompt], images=images, return_tensors="pt")
+        inputs = self.processor(text=[prompt], images=images, return_tensors="pt")
+        if trace is not None:
+            merge = self.processor.image_processor.merge_size
+            trace["images"] = {
+                name: int(t * h * w // (merge * merge))
+                for name, (t, h, w) in zip(CAMERAS, inputs["image_grid_thw"].tolist())
+            }
+            trace["state"] = bins.tolist()
+        return anchor, inputs
 
     def actions(self, ids):
         local = ids.detach().cpu() - self.start

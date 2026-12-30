@@ -91,3 +91,15 @@ positions advance across turns. The default keeps the original context mode.
 Use one client per server. The native deploy loop records predicted end-effector
 poses and gripper targets at each observed frame when the environment exposes
 `record_forward`. The table contains predictions, including any unused suffix.
+
+### Ora replay
+
+When the evaluator exposes `record_forward`, the Ora client requests decoder metadata with the action batch. Use matching Ora client and server revisions. Plain action requests keep their original response. Each observation gets a static HTML fragment and structured data, including the task instruction, per-camera token counts, quantized state, local FSQ IDs, decoded displacement in mm from the measured anchor, model gripper targets before the robot convention conversion, and absolute commands. Cache length and rotary position are sampled after the turn. Latency covers one environment’s preprocessing, inference and decoding on the server, excluding network and scheduling.
+
+For a portable interactive review, run from this directory with the recording's actual FPS and cameras in head, left wrist, right wrist order.
+
+```sh
+python replay.py episode_0000000.trace.json episode_0000000_cam_{head,left_wrist,right_wrist}_success.mp4 --fps 25 --output review.html
+```
+
+The HTML embeds the recordings. Share it only with users authorized to see the source data. A single mosaic MP4 is also supported. Reference captures with `turns_meta` and a transcript use `--stride 1` for evaluation and `--stride 5` for the training sample. The training view shows distances to ground truth when available. Action-only recordings cannot recover original token IDs.
