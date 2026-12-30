@@ -81,3 +81,13 @@ bash policy/Ora/robodojo/run.sh memory
 ```
 
 GPU 0 serves six local sockets. Each of three simulation GPUs hosts two workers with five environments each. KV pages and recurrent state are keyed by worker and environment. The standard plan requests 2,100 episodes at seed 1. The memory plan requests 600 reconstructed training layouts at seed 1515. Compare only shared, scored layout IDs. PARTIAL is cumulative per task and attempt. DONE replaces that count. REPORT is the final aggregate. Do not sum successive PARTIAL lines.
+
+### Pinned opening and replay
+
+For checkpoints evaluated with a zero-turn KV tail, pass `pin_opening=True` and
+`context_tokens=105000`. Finish each chunk including its delimiter before
+eviction. Only the first turn stays in attention KV. Recurrent state and rotary
+positions advance across turns. The default keeps the original context mode.
+Use one client per server. The native deploy loop records predicted end-effector
+poses and gripper targets at each observed frame when the environment exposes
+`record_forward`. The table contains predictions, including any unused suffix.

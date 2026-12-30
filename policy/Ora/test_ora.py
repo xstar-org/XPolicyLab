@@ -83,3 +83,59 @@ def test_finished_env_removed_mid_chunk():
 
     eval_one_episode_batch(env, SimpleNamespace(call=call))
     assert history == [([30, 70], [3, 7]), ([71], [7]), ([72], [7])]
+
+
+def test_pin_opening_retains_recurrent_and_rotary_state():
+    import torch
+    from .streaming import Stream, pin_first_turn
+
+    layer = SimpleNamespace(keys=torch.ones(1, 2, 3, 4), values=torch.zeros(1, 2, 3, 4))
+    recurrent = SimpleNamespace(state=42)
+    cache = SimpleNamespace(
+        layers=[recurrent, layer], get_seq_length=lambda: layer.keys.shape[2]
+    )
+    stream = Stream("test", cache=cache, position=17)
+    pin_first_turn(stream)
+    layer.keys = torch.cat([layer.keys, layer.values], dim=2)
+    layer.values = torch.cat([layer.values, layer.values], dim=2)
+    pin_first_turn(stream)
+    assert layer.keys.shape == layer.values.shape == (1, 2, 3, 4)
+    assert layer.keys.min() == 1 and stream.length == 3
+    assert recurrent.state == 42 and stream.position == 17
+
+
+def test_record_predictions_by_env_before_step():
+    import json
+
+    records, steps = {}, []
+
+    def record(idx, output, html):
+        assert not steps
+        records[idx] = json.loads(json.dumps(output)), html
+
+    env = SimpleNamespace(
+        is_episode_end=lambda: bool(steps),
+        get_running_env_idx_list=lambda: [3, 7],
+        get_obs_batch=lambda ids: ids,
+        record_forward=record,
+        take_action_batch=lambda actions, ids: steps.append(actions),
+    )
+
+    def call(func_name, obs=None):
+        if func_name == "get_action_batch":
+            return [
+                [
+                    {
+                        f"{arm}_ee_{field}": np.full(size, i, dtype=np.float32)
+                        for arm in ("left", "right")
+                        for field, size in (("pose", 7), ("joint_state", 1))
+                    }
+                ]
+                for i in obs
+            ]
+
+    eval_one_episode_batch(env, SimpleNamespace(call=call))
+    for i in (3, 7):
+        output, html = records[i]
+        assert output["actions"][0]["left_ee_pose"] == [i] * 7
+        assert f"{i}.000" in html

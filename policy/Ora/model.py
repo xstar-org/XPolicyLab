@@ -47,6 +47,7 @@ class Model(ModelTemplate):
             dtype=torch.bfloat16,
             attn_implementation="sdpa",
         ).eval()
+        self.pin_opening = model_cfg.get("pin_opening", False) is True
         self.limit = int(model_cfg.get("context_tokens", 65536))
         if not 0 < self.limit <= self.model.config.text_config.max_position_embeddings:
             raise ValueError("Invalid Ora context_tokens")
@@ -121,7 +122,13 @@ class Model(ModelTemplate):
             anchor, inputs = self.fmt.turn(obs, True)
             if inputs["input_ids"].shape[1] + reserve > self.limit:
                 raise ValueError("context_tokens too small for an opening observation")
-        tokens = sample(self.model, stream, inputs.to(self.device), self.fmt)
+        tokens = sample(
+            self.model,
+            stream,
+            inputs.to(self.device),
+            self.fmt,
+            pin_opening=self.pin_opening,
+        )
         self.streams[idx] = stream
         if stream.turns in (1, 2) or stream.turns % 50 == 0:
             print(
