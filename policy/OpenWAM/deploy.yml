@@ -38,16 +38,3 @@ default_instruction: follow the instruction
 # true skips checkpoint loading and returns hold-position chunks (protocol
 # debugging only; never valid for a real evaluation).
 allow_dummy_policy: false
-
-robodojo:
-  policy_gpus: 1
-  checkpoint: job-36-60000
-  example: {replan_steps: 32}
-  overrides:
-    ckpt_dir: $checkpoint
-    ckpt_name: $checkpoint_name
-    openwam_root: $deps/OpenWAM
-    allow_dummy_policy: false
-  env_overrides:
-    openwam_root: OPENWAM_ROOT
-    openwam_deploy_config: OPENWAM_DEPLOY_CONFIG

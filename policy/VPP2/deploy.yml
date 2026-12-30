@@ -24,23 +24,3 @@ seed: 1
 default_instruction: follow the instruction
 history_stride: 25
 video_seed_offset: 1000003
-
-robodojo:
-  policy_gpus: 3
-  checkpoint: joint2b_s100000
-  example: {num_inference_steps: 10, sigma_shift: 1, replan_steps: 24}
-  launcher: launch_policy.py
-  arguments:
-    - --gpu
-    - $devices
-    - --task
-    - $task
-    - --seed
-    - $seed
-    - --bundle
-    - $checkpoint
-    - --wan
-    - $weights/Wan2.1-I2V-14B-480P
-  options: {num_inference_steps: steps, sigma_shift: shift, replan_steps: replan}
-  env: {VPP2_VIDEO_DEVICES: "cuda:1,cuda:2"}
-  python_path: [$deps/vpp2/src, $deps/site-packages]
